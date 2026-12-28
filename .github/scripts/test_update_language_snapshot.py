@@ -292,6 +292,24 @@ class MainFlowTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.run_main()
 
+    def test_treats_a_card_that_vanishes_before_the_read_as_missing(self):
+        self.write_readme(self.ALT)
+        self.write_card(snapshot.render_card_svg(self.entries(), self.TODAY))
+        real_read_text = pathlib.Path.read_text
+        card = self.card
+        state = {"first": True}
+
+        def vanishing_read_text(path_self, *args, **kwargs):
+            if path_self == card and state["first"]:
+                state["first"] = False
+                raise FileNotFoundError(str(card))
+            return real_read_text(path_self, *args, **kwargs)
+
+        with mock.patch.object(pathlib.Path, "read_text", vanishing_read_text):
+            code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("card regenerated", out)
+
     def test_rebuilds_a_card_with_invalid_utf8_bytes(self):
         self.write_readme(self.ALT)
         self.card.parent.mkdir(parents=True, exist_ok=True)
