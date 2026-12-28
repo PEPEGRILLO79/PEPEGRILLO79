@@ -23,8 +23,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 README = Path("README.md")
+CARD = Path("assets/top-languages.svg")
 START = "<!-- languages-snapshot:start -->"
 END = "<!-- languages-snapshot:end -->"
 API = "https://api.github.com"
@@ -45,7 +47,9 @@ TRANSIENT_EXCEPTIONS = (
     json.JSONDecodeError,
 )
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
-STRONG_RE = re.compile(r"<strong>([^<]+)</strong>")
+ALT_RE = re.compile(r'alt="([^"]*)"')
+PALETTE = ("#ffc857", "#8ac926", "#2f81f7", "#f78166", "#a371f7")
+SVG_FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
 
 
 def retry_after_seconds(error: Exception) -> float | None:
@@ -124,12 +128,60 @@ def language_bytes(repos: list[dict], token: str) -> dict[str, int]:
     return totals
 
 
-def render_entries(totals: dict[str, int]) -> list[str]:
+def percentages(totals: dict[str, int]) -> list[tuple[str, float]]:
     grand_total = sum(totals.values())
     if grand_total <= 0:
         raise SystemExit("no language bytes found; refusing to write an empty snapshot")
     ordered = sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:MAX_LANGUAGES]
-    return [f"{name} {count / grand_total * 100:.2f}%" for name, count in ordered]
+    return [(name, round(count / grand_total * 100, 2)) for name, count in ordered]
+
+
+def alt_text(entries: list[tuple[str, float]]) -> str:
+    return "Most used languages: " + ", ".join(f"{name} {pct:.2f}%" for name, pct in entries)
+
+
+def alt_from_block(block: str) -> str | None:
+    match = ALT_RE.search(block)
+    return match.group(1) if match else None
+
+
+def render_card_svg(entries: list[tuple[str, float]], updated: str) -> str:
+    width, row_height, first_row = 495, 30, 60
+    height = first_row + row_height * len(entries) + 28
+    track_x, track_width = 130, width - 130 - 80
+    alt = xml_escape(alt_text(entries), {'"': "&quot;"})
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" aria-label="{alt}">',
+        '<rect width="100%" height="100%" rx="8" fill="#151515" stroke="#30363d"/>',
+        f'<text x="24" y="34" fill="#daf7dc" font-family="{SVG_FONT}" font-size="16" '
+        'font-weight="600">Most used languages</text>',
+    ]
+    for index, (name, pct) in enumerate(entries):
+        y = first_row + index * row_height
+        colour = PALETTE[index % len(PALETTE)]
+        bar_width = max(2.0, track_width * pct / 100.0)
+        label = xml_escape(name)
+        lines.append(
+            f'<text x="24" y="{y + 11}" fill="#daf7dc" font-family="{SVG_FONT}" '
+            f'font-size="13">{label}</text>'
+        )
+        lines.append(
+            f'<rect x="{track_x}" y="{y}" width="{track_width}" height="14" rx="7" fill="#21262d"/>'
+        )
+        lines.append(
+            f'<rect x="{track_x}" y="{y}" width="{bar_width:.2f}" height="14" rx="7" fill="{colour}"/>'
+        )
+        lines.append(
+            f'<text x="{width - 24}" y="{y + 11}" fill="#8b949e" font-family="{SVG_FONT}" '
+            f'font-size="12" text-anchor="end">{pct:.2f}%</text>'
+        )
+    lines.append(
+        f'<text x="24" y="{height - 12}" fill="#8b949e" font-family="{SVG_FONT}" font-size="11">'
+        f"snapshot {updated} · regenerated weekly by this repository's workflow</text>"
+    )
+    lines.append("</svg>")
+    return "\n".join(lines) + "\n"
 
 
 def main() -> int:
@@ -149,23 +201,30 @@ def main() -> int:
         return 1
 
     totals = language_bytes(list_public_non_fork_repos(owner, token), token)
-    entries = render_entries(totals)
-    current = STRONG_RE.findall(match.group(0))
-    if current == entries:
+    entries = percentages(totals)
+    alt = alt_text(entries)
+    current_alt = alt_from_block(match.group(0))
+    if current_alt == alt and CARD.exists():
         print("snapshot already up to date")
         return 0
 
     today = datetime.now(timezone.utc).date().isoformat()
-    body = " · ".join(f"<strong>{entry}</strong>" for entry in entries)
+    CARD.parent.mkdir(parents=True, exist_ok=True)
+    CARD.write_text(render_card_svg(entries, today), encoding="utf-8")
+    if current_alt == alt:
+        print("card regenerated; README already current")
+        return 0
+
     block = (
         f"{START}\n"
-        '<p align="center">If the card above does not load '
-        f"(the service is intermittently down): {body} — snapshot {today}.</p>\n"
+        '<p align="center">\n'
+        f'  <img src="{CARD.as_posix()}" alt="{alt}">\n'
+        "</p>\n"
         f"{END}"
     )
     updated = BLOCK_RE.sub(lambda _match: block, text, count=1)
     README.write_text(updated, encoding="utf-8")
-    print("snapshot updated to: " + ", ".join(entries))
+    print("snapshot updated to: " + ", ".join(f"{name} {pct:.2f}%" for name, pct in entries))
     return 0
 
 

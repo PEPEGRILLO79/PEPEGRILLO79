@@ -41,11 +41,11 @@ jobs:
             git fetch --quiet origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
             git checkout --quiet -B "${BRANCH}" "origin/${BRANCH}"
             python3 .github/scripts/update_language_snapshot.py
-            if git diff --quiet -- README.md; then
+            if git diff --quiet -- README.md assets/top-languages.svg; then
               echo "snapshot already up to date; nothing to commit"
               exit 0
             fi
-            git add README.md
+            git add README.md assets/top-languages.svg
             git commit --quiet -m "docs: refresh language snapshot in profile README"
             if git push --quiet origin "HEAD:${BRANCH}"; then
               exit 0

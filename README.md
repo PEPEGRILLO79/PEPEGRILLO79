@@ -45,14 +45,10 @@
 
 ## GitHub stats
 
-<p align="center">
-  <a href="https://github.com/anuraghazra/github-readme-stats">
-    <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=PEPEGRILLO79&layout=compact&text_color=daf7dc&bg_color=151515" alt="Most used languages: Java 99.62%, Python 0.38%">
-  </a>
-</p>
-
 <!-- languages-snapshot:start -->
-<p align="center">If the card above does not load (the service is intermittently down): <strong>Java 99.62%</strong> · <strong>Python 0.38%</strong> — snapshot 2026-12-28.</p>
+<p align="center">
+  <img src="assets/top-languages.svg" alt="Most used languages: Java 99.62%, Python 0.38%">
+</p>
 <!-- languages-snapshot:end -->
 
 ## Outside tech

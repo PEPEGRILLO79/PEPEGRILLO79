@@ -14,6 +14,7 @@ import sys
 import unittest
 import urllib.error
 from unittest import mock
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import update_language_snapshot as snapshot  # noqa: E402
@@ -128,6 +129,58 @@ class ApiGetRetryTest(unittest.TestCase):
         self.assertEqual(len(calls), snapshot.MAX_ATTEMPTS)
         self.assertEqual(self.sleeps, [2.0, 4.0])
         self.assertIn("attempts", str(raised.exception))
+
+
+class SnapshotRenderingTest(unittest.TestCase):
+    def test_percentages_are_sorted_and_rounded(self):
+        totals = {"Java": 23076, "Python": 88}
+        self.assertEqual(
+            snapshot.percentages(totals), [("Java", 99.62), ("Python", 0.38)]
+        )
+
+    def test_percentages_cap_at_max_languages(self):
+        totals = {f"Lang{i}": 10 - i for i in range(8)}
+        entries = snapshot.percentages(totals)
+        self.assertEqual(len(entries), snapshot.MAX_LANGUAGES)
+        self.assertEqual([name for name, _ in entries[:2]], ["Lang0", "Lang1"])
+
+    def test_percentages_reject_empty_input(self):
+        with self.assertRaises(SystemExit):
+            snapshot.percentages({})
+
+    def test_alt_text_lists_every_language(self):
+        entries = [("Java", 99.62), ("Python", 0.38)]
+        self.assertEqual(
+            snapshot.alt_text(entries),
+            "Most used languages: Java 99.62%, Python 0.38%",
+        )
+
+    def test_card_svg_is_valid_xml_with_labels_and_caption(self):
+        entries = [("Java", 99.62), ("Python", 0.38)]
+        svg = snapshot.render_card_svg(entries, "2026-12-28")
+        root = ElementTree.fromstring(svg)
+        self.assertTrue(root.tag.endswith("svg"))
+        self.assertIn('width="495"', svg)
+        for needle in ("Java", "99.62%", "Python", "0.38%", "snapshot 2026-12-28"):
+            self.assertIn(needle, svg)
+
+    def test_card_svg_escapes_language_names(self):
+        svg = snapshot.render_card_svg([("C<&>", 100.0)], "2026-12-28")
+        ElementTree.fromstring(svg)
+        self.assertIn("C&lt;&amp;&gt;", svg)
+
+    def test_alt_text_is_read_back_from_the_readme_block(self):
+        block = (
+            snapshot.START
+            + '\n<p align="center">\n  <img src="assets/top-languages.svg" '
+            + 'alt="Most used languages: Java 99.62%, Python 0.38%">\n</p>\n'
+            + snapshot.END
+        )
+        self.assertEqual(
+            snapshot.alt_from_block(block),
+            "Most used languages: Java 99.62%, Python 0.38%",
+        )
+        self.assertIsNone(snapshot.alt_from_block(snapshot.START + snapshot.END))
 
 
 if __name__ == "__main__":
