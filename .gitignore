@@ -1,0 +1,18 @@
+# Design artboards: local exploration only, not published with the profile
+design/
+
+# Local tool state (skill registry and cache)
+.atl/
+
+# macOS
+.DS_Store
+._*
+
+# Windows
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~

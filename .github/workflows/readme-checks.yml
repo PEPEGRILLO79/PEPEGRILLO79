@@ -1,0 +1,40 @@
+name: README checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Links rot on their own: re-check weekly (Mondays 06:17 UTC)
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  markdownlint:
+    name: Markdown lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DavidAnson/markdownlint-cli2-action@v25
+        with:
+          globs: README.md
+
+  links:
+    name: Link check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          # github-readme-stats is a third-party service that intermittently answers
+          # 503; a flaky external card is not a defect in this README.
+          args: >-
+            --no-progress
+            --max-retries 2
+            --retry-wait-time 5
+            --exclude 'github-readme-stats\.vercel\.app'
+            README.md
+          fail: true
