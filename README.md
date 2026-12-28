@@ -51,7 +51,7 @@
   </a>
 </p>
 
-<p align="center">Most used languages: <strong>Java 99.62%</strong> · <strong>Python 0.38%</strong> — snapshot 2026-12-28; the card above is dynamic and depends on github-readme-stats being up.</p>
+<p align="center">If the card above does not load (the service is intermittently down): <strong>Java 99.62%</strong> · <strong>Python 0.38%</strong> — snapshot 2026-12-28.</p>
 
 ## Outside tech
 

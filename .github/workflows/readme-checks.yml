@@ -12,10 +12,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: readme-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   markdownlint:
     name: Markdown lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: DavidAnson/markdownlint-cli2-action@v25
@@ -25,16 +30,19 @@ jobs:
   links:
     name: Link check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: lycheeverse/lychee-action@v2.9.0
         with:
-          # github-readme-stats is a third-party service that intermittently answers
-          # 503; a flaky external card is not a defect in this README.
+          # Excluded hosts are not README defects:
+          #   github-readme-stats: third-party card service that intermittently answers 503
+          #   x.com: answers 403 to CI egress IPs (bot protection)
           args: >-
             --no-progress
             --max-retries 2
             --retry-wait-time 5
             --exclude 'github-readme-stats\.vercel\.app'
+            --exclude '^https://x\.com/'
             README.md
           fail: true
