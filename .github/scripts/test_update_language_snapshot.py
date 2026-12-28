@@ -8,10 +8,14 @@ long it waits, and when it gives up.
 from __future__ import annotations
 
 import http.client
+import io
 import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 import urllib.error
 from unittest import mock
 from xml.etree import ElementTree
@@ -181,6 +185,110 @@ class SnapshotRenderingTest(unittest.TestCase):
             "Most used languages: Java 99.62%, Python 0.38%",
         )
         self.assertIsNone(snapshot.alt_from_block(snapshot.START + snapshot.END))
+
+
+class MainFlowTest(unittest.TestCase):
+    TOTALS = {"Java": 23076, "Python": 88}
+    ALT = "Most used languages: Java 99.62%, Python 0.38%"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.readme = root / "README.md"
+        self.card = root / "assets" / "top-languages.svg"
+        for patcher in (
+            mock.patch.object(snapshot, "README", self.readme),
+            mock.patch.object(snapshot, "CARD", self.card),
+            mock.patch.dict(os.environ, {"GH_TOKEN": "token", "OWNER": "owner"}),
+            mock.patch.object(snapshot, "list_public_non_fork_repos", lambda *_: []),
+            mock.patch.object(snapshot, "language_bytes", lambda *_: dict(self.TOTALS)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def entries(self):
+        return snapshot.percentages(self.TOTALS)
+
+    def write_readme(self, alt):
+        block = (
+            f"{snapshot.START}\n"
+            '<p align="center">\n'
+            f'  <img src="assets/top-languages.svg" alt="{alt}">\n'
+            f"</p>\n{snapshot.END}"
+        )
+        self.readme.write_text("intro\n\n" + block + "\n", encoding="utf-8")
+
+    def write_card(self, text):
+        self.card.parent.mkdir(parents=True, exist_ok=True)
+        self.card.write_text(text, encoding="utf-8")
+
+    def run_main(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = snapshot.main()
+        return code, out.getvalue()
+
+    def test_noop_when_alt_and_card_match(self):
+        self.write_readme(self.ALT)
+        self.write_card(snapshot.render_card_svg(self.entries(), "2026-12-28"))
+        readme_before = self.readme.read_bytes()
+        card_before = self.card.read_bytes()
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("already up to date", out)
+        self.assertEqual(self.readme.read_bytes(), readme_before)
+        self.assertEqual(self.card.read_bytes(), card_before)
+
+    def test_repairs_a_tampered_card_keeping_its_date(self):
+        self.write_readme(self.ALT)
+        self.write_card(snapshot.render_card_svg(self.entries(), "2026-12-28") + "<!-- tampered -->\n")
+        readme_before = self.readme.read_bytes()
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("card regenerated", out)
+        self.assertEqual(
+            self.card.read_text(encoding="utf-8"),
+            snapshot.render_card_svg(self.entries(), "2026-12-28"),
+        )
+        self.assertEqual(self.readme.read_bytes(), readme_before)
+
+    def test_replaces_a_card_without_a_snapshot_date(self):
+        self.write_readme(self.ALT)
+        self.write_card("not an svg at all")
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("card regenerated", out)
+        self.assertEqual(
+            self.card.read_text(encoding="utf-8"),
+            snapshot.render_card_svg(self.entries(), snapshot.today()),
+        )
+
+    def test_rewrites_readme_when_numbers_change(self):
+        self.write_readme("Most used languages: Java 12.34%, Python 56.78%")
+        self.write_card(snapshot.render_card_svg([("Java", 12.34)], "2020-01-01"))
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("snapshot updated", out)
+        self.assertIn(f'alt="{self.ALT}"', self.readme.read_text(encoding="utf-8"))
+        self.assertEqual(
+            self.card.read_text(encoding="utf-8"),
+            snapshot.render_card_svg(self.entries(), snapshot.today()),
+        )
+
+    def test_escapes_the_alt_attribute_and_stays_idempotent(self):
+        tricky = {'A&B': 90, 'C"q': 10}
+        with mock.patch.object(snapshot, "language_bytes", lambda *_: tricky):
+            self.write_readme("stale")
+            code, _ = self.run_main()
+            self.assertEqual(code, 0)
+            readme = self.readme.read_text(encoding="utf-8")
+            self.assertIn('alt="Most used languages: A&amp;B 90.00%, C&quot;q 10.00%"', readme)
+            before = (self.readme.read_bytes(), self.card.read_bytes())
+            code, out = self.run_main()
+            self.assertEqual(code, 0)
+            self.assertIn("already up to date", out)
+            self.assertEqual((self.readme.read_bytes(), self.card.read_bytes()), before)
 
 
 if __name__ == "__main__":

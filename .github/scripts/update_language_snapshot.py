@@ -12,6 +12,7 @@ snapshot date keeps meaning "when these numbers were last confirmed".
 
 from __future__ import annotations
 
+import html
 import http.client
 import json
 import os
@@ -48,6 +49,7 @@ TRANSIENT_EXCEPTIONS = (
 )
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
 ALT_RE = re.compile(r'alt="([^"]*)"')
+CARD_DATE_RE = re.compile(r"snapshot (\d{4}-\d{2}-\d{2})")
 PALETTE = ("#ffc857", "#8ac926", "#2f81f7", "#f78166", "#a371f7")
 SVG_FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
 
@@ -142,14 +144,29 @@ def alt_text(entries: list[tuple[str, float]]) -> str:
 
 def alt_from_block(block: str) -> str | None:
     match = ALT_RE.search(block)
+    return html.unescape(match.group(1)) if match else None
+
+
+def escape_attribute(value: str) -> str:
+    return xml_escape(value, {'"': "&quot;"})
+
+
+def snapshot_date_from_card(card: str | None) -> str | None:
+    if not card:
+        return None
+    match = CARD_DATE_RE.search(card)
     return match.group(1) if match else None
+
+
+def today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def render_card_svg(entries: list[tuple[str, float]], updated: str) -> str:
     width, row_height, first_row = 495, 30, 60
     height = first_row + row_height * len(entries) + 28
     track_x, track_width = 130, width - 130 - 80
-    alt = xml_escape(alt_text(entries), {'"': "&quot;"})
+    alt = escape_attribute(alt_text(entries))
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{alt}">',
@@ -204,21 +221,33 @@ def main() -> int:
     entries = percentages(totals)
     alt = alt_text(entries)
     current_alt = alt_from_block(match.group(0))
-    if current_alt == alt and CARD.exists():
+    card_text = CARD.read_text(encoding="utf-8") if CARD.exists() else None
+    card_date = snapshot_date_from_card(card_text)
+
+    # The card has to be regenerated when its bytes are not exactly what this
+    # script would produce today for the current numbers and its own date:
+    # that repairs a hand-edited or outdated template instead of trusting it.
+    data_changed = current_alt != alt
+    card_current = (
+        card_text is not None
+        and card_date is not None
+        and card_text == render_card_svg(entries, card_date)
+    )
+    if not data_changed and card_current:
         print("snapshot already up to date")
         return 0
 
-    today = datetime.now(timezone.utc).date().isoformat()
+    card_date = today() if (data_changed or card_date is None) else card_date
     CARD.parent.mkdir(parents=True, exist_ok=True)
-    CARD.write_text(render_card_svg(entries, today), encoding="utf-8")
-    if current_alt == alt:
+    CARD.write_text(render_card_svg(entries, card_date), encoding="utf-8")
+    if not data_changed:
         print("card regenerated; README already current")
         return 0
 
     block = (
         f"{START}\n"
         '<p align="center">\n'
-        f'  <img src="{CARD.as_posix()}" alt="{alt}">\n'
+        f'  <img src="{CARD.as_posix()}" alt="{escape_attribute(alt)}">\n'
         "</p>\n"
         f"{END}"
     )
