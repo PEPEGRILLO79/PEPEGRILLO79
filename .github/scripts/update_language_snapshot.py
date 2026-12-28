@@ -12,6 +12,7 @@ snapshot date keeps meaning "when these numbers were last confirmed".
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -31,16 +32,39 @@ MAX_LANGUAGES = 5
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = 2.0
 MAX_BACKOFF_SECONDS = 30.0
+# The job has a 10 minute budget: waiting longer than this per attempt would
+# spend the whole run inside one Retry-After, so fail fast instead.
+MAX_RETRY_AFTER_SECONDS = 120.0
 TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 504})
+TRANSIENT_EXCEPTIONS = (
+    urllib.error.URLError,
+    socket.timeout,
+    TimeoutError,
+    ConnectionError,
+    http.client.HTTPException,
+    json.JSONDecodeError,
+)
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
 STRONG_RE = re.compile(r"<strong>([^<]+)</strong>")
 
 
+def retry_after_seconds(error: Exception) -> float | None:
+    headers = getattr(error, "headers", None)
+    value = headers.get("Retry-After") if headers else None
+    text = str(value).strip() if value is not None else ""
+    return float(text) if text.isdigit() else None
+
+
 def retry_delay(attempt: int, error: Exception) -> float:
-    retry_after = getattr(error, "headers", None) and error.headers.get("Retry-After")
-    if retry_after and str(retry_after).strip().isdigit():
-        return min(float(retry_after), MAX_BACKOFF_SECONDS)
-    return min(BACKOFF_SECONDS * attempt, MAX_BACKOFF_SECONDS)
+    advertised = retry_after_seconds(error)
+    if advertised is None:
+        return min(BACKOFF_SECONDS * attempt, MAX_BACKOFF_SECONDS)
+    if advertised > MAX_RETRY_AFTER_SECONDS:
+        raise SystemExit(
+            f"GitHub API asked to wait {advertised:.0f}s (Retry-After), more than the "
+            f"{MAX_RETRY_AFTER_SECONDS:.0f}s this run allows; failing instead of retrying"
+        )
+    return advertised
 
 
 def api_get(url: str, token: str):
@@ -67,7 +91,7 @@ def api_get(url: str, token: str):
             if error.code not in TRANSIENT_STATUS:
                 raise
             last_error = error
-        except (urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError) as error:
+        except TRANSIENT_EXCEPTIONS as error:
             last_error = error
         if attempt < MAX_ATTEMPTS:
             delay = retry_delay(attempt, last_error)

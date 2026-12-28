@@ -33,7 +33,8 @@ jobs:
           # it: that way the snapshot is applied to the freshest README instead of
           # rebasing a commit over a conflicting line.
           for attempt in 1 2 3; do
-            git fetch --quiet origin "${GITHUB_REF_NAME}"
+            # Explicit refspec: never rely on the remote-tracking ref existing.
+            git fetch --quiet origin "+refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
             git checkout --quiet -B "${GITHUB_REF_NAME}" "origin/${GITHUB_REF_NAME}"
             python3 .github/scripts/update_language_snapshot.py
             if git diff --quiet -- README.md; then
@@ -45,8 +46,10 @@ jobs:
             if git push --quiet origin "HEAD:${GITHUB_REF_NAME}"; then
               exit 0
             fi
-            echo "push rejected (attempt ${attempt}); recomputing on the latest branch head"
-            sleep 5
+            echo "push attempt ${attempt}/3 rejected; see the push error above" >&2
+            if [ "${attempt}" -lt 3 ]; then
+              sleep $((attempt * 5))
+            fi
           done
           echo "could not push the refreshed snapshot after 3 attempts" >&2
           exit 1

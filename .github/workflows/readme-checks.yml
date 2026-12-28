@@ -27,6 +27,15 @@ jobs:
         with:
           globs: README.md
 
+  snapshot-script:
+    name: Snapshot script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run unit tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
   links:
     name: Link check
     runs-on: ubuntu-latest
