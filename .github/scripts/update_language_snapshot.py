@@ -15,7 +15,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,22 +28,52 @@ START = "<!-- languages-snapshot:start -->"
 END = "<!-- languages-snapshot:end -->"
 API = "https://api.github.com"
 MAX_LANGUAGES = 5
+MAX_ATTEMPTS = 3
+BACKOFF_SECONDS = 2.0
+MAX_BACKOFF_SECONDS = 30.0
+TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 504})
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
 STRONG_RE = re.compile(r"<strong>([^<]+)</strong>")
 
 
+def retry_delay(attempt: int, error: Exception) -> float:
+    retry_after = getattr(error, "headers", None) and error.headers.get("Retry-After")
+    if retry_after and str(retry_after).strip().isdigit():
+        return min(float(retry_after), MAX_BACKOFF_SECONDS)
+    return min(BACKOFF_SECONDS * attempt, MAX_BACKOFF_SECONDS)
+
+
 def api_get(url: str, token: str):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "User-Agent": "pepegrillo79-readme-snapshot",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    """GET a JSON endpoint, retrying transient failures only.
+
+    Rate limits and 5xx answers are worth a retry; a 401 or 404 is not, so it
+    propagates immediately instead of burning attempts.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "pepegrillo79-readme-snapshot",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code not in TRANSIENT_STATUS:
+                raise
+            last_error = error
+        except (urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError) as error:
+            last_error = error
+        if attempt < MAX_ATTEMPTS:
+            delay = retry_delay(attempt, last_error)
+            print(f"transient API failure ({last_error}); retrying in {delay:.0f}s", file=sys.stderr)
+            time.sleep(delay)
+    raise SystemExit(f"GitHub API failed after {MAX_ATTEMPTS} attempts: {last_error}")
 
 
 def list_public_non_fork_repos(owner: str, token: str) -> list[dict]:

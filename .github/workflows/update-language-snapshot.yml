@@ -20,19 +20,33 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Recompute language snapshot
+      - name: Refresh snapshot and push when it changed
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
-        run: python3 .github/scripts/update_language_snapshot.py
-      - name: Commit when the snapshot changed
         run: |
-          if git diff --quiet -- README.md; then
-            echo "snapshot already up to date; nothing to commit"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git commit -m "docs: refresh language snapshot in profile README"
-          git push
+
+          # The concurrency group only serializes this workflow, so the branch can
+          # move under us. Sync to the remote head first and recompute on top of
+          # it: that way the snapshot is applied to the freshest README instead of
+          # rebasing a commit over a conflicting line.
+          for attempt in 1 2 3; do
+            git fetch --quiet origin "${GITHUB_REF_NAME}"
+            git checkout --quiet -B "${GITHUB_REF_NAME}" "origin/${GITHUB_REF_NAME}"
+            python3 .github/scripts/update_language_snapshot.py
+            if git diff --quiet -- README.md; then
+              echo "snapshot already up to date; nothing to commit"
+              exit 0
+            fi
+            git add README.md
+            git commit --quiet -m "docs: refresh language snapshot in profile README"
+            if git push --quiet origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "push rejected (attempt ${attempt}); recomputing on the latest branch head"
+            sleep 5
+          done
+          echo "could not push the refreshed snapshot after 3 attempts" >&2
+          exit 1
