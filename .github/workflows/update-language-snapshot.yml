@@ -1,0 +1,38 @@
+name: Update language snapshot
+
+on:
+  schedule:
+    # Languages only move when code lands; weekly is enough (Mondays 05:40 UTC)
+    - cron: "40 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-language-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Refresh snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Recompute language snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: python3 .github/scripts/update_language_snapshot.py
+      - name: Commit when the snapshot changed
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "snapshot already up to date; nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: refresh language snapshot in profile README"
+          git push

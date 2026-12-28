@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Recompute the language snapshot fallback in README.md from the GitHub API.
+
+The snapshot mirrors what github-readme-stats renders for the top-languages
+card: language bytes summed across public, non-fork repositories. It only
+exists because that third-party card is intermittently unavailable (503).
+
+The block between the markers is rewritten only when the percentages change,
+so a scheduled run with unchanged languages leaves no diff behind and the
+snapshot date keeps meaning "when these numbers were last confirmed".
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+README = Path("README.md")
+START = "<!-- languages-snapshot:start -->"
+END = "<!-- languages-snapshot:end -->"
+API = "https://api.github.com"
+MAX_LANGUAGES = 5
+BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.DOTALL)
+STRONG_RE = re.compile(r"<strong>([^<]+)</strong>")
+
+
+def api_get(url: str, token: str):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "pepegrillo79-readme-snapshot",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def list_public_non_fork_repos(owner: str, token: str) -> list[dict]:
+    repos: list[dict] = []
+    page = 1
+    while True:
+        batch = api_get(f"{API}/users/{owner}/repos?per_page=100&page={page}", token)
+        if not isinstance(batch, list) or not batch:
+            break
+        repos.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    return [repo for repo in repos if not repo.get("fork")]
+
+
+def language_bytes(repos: list[dict], token: str) -> dict[str, int]:
+    totals: dict[str, int] = {}
+    for repo in repos:
+        languages = api_get(f"{API}/repos/{repo['full_name']}/languages", token)
+        for name, count in languages.items():
+            totals[name] = totals.get(name, 0) + count
+    return totals
+
+
+def render_entries(totals: dict[str, int]) -> list[str]:
+    grand_total = sum(totals.values())
+    if grand_total <= 0:
+        raise SystemExit("no language bytes found; refusing to write an empty snapshot")
+    ordered = sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:MAX_LANGUAGES]
+    return [f"{name} {count / grand_total * 100:.2f}%" for name, count in ordered]
+
+
+def main() -> int:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        print("GH_TOKEN or GITHUB_TOKEN is required", file=sys.stderr)
+        return 1
+    owner = os.environ.get("OWNER") or os.environ.get("GITHUB_REPOSITORY_OWNER")
+    if not owner:
+        print("OWNER or GITHUB_REPOSITORY_OWNER is required", file=sys.stderr)
+        return 1
+
+    text = README.read_text(encoding="utf-8")
+    match = BLOCK_RE.search(text)
+    if not match:
+        print("snapshot markers are missing from README.md", file=sys.stderr)
+        return 1
+
+    totals = language_bytes(list_public_non_fork_repos(owner, token), token)
+    entries = render_entries(totals)
+    current = STRONG_RE.findall(match.group(0))
+    if current == entries:
+        print("snapshot already up to date")
+        return 0
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    body = " · ".join(f"<strong>{entry}</strong>" for entry in entries)
+    block = (
+        f"{START}\n"
+        '<p align="center">If the card above does not load '
+        f"(the service is intermittently down): {body} — snapshot {today}.</p>\n"
+        f"{END}"
+    )
+    updated = BLOCK_RE.sub(lambda _match: block, text, count=1)
+    README.write_text(updated, encoding="utf-8")
+    print("snapshot updated to: " + ", ".join(entries))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
