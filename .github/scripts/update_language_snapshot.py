@@ -163,16 +163,17 @@ def today() -> str:
 
 
 def read_card() -> str | None:
-    """Return the committed card, or None when it is missing or unreadable.
+    """Return the committed card, or None when it is missing or not UTF-8.
 
     Undecodable bytes mean the card was corrupted or replaced: treat it as
-    absent so the next run rewrites it instead of crashing.
+    absent so the next run rewrites it. A real I/O failure is not hidden: it
+    propagates so the run fails loudly instead of rewriting a healthy card.
     """
     if not CARD.exists():
         return None
     try:
         return CARD.read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
+    except UnicodeDecodeError:
         return None
 
 

@@ -190,6 +190,7 @@ class SnapshotRenderingTest(unittest.TestCase):
 class MainFlowTest(unittest.TestCase):
     TOTALS = {"Java": 23076, "Python": 88}
     ALT = "Most used languages: Java 99.62%, Python 0.38%"
+    TODAY = "2026-12-28"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -203,6 +204,8 @@ class MainFlowTest(unittest.TestCase):
             mock.patch.dict(os.environ, {"GH_TOKEN": "token", "OWNER": "owner"}),
             mock.patch.object(snapshot, "list_public_non_fork_repos", lambda *_: []),
             mock.patch.object(snapshot, "language_bytes", lambda *_: dict(self.TOTALS)),
+            # Pin the clock: two datetime.now() calls can straddle UTC midnight.
+            mock.patch.object(snapshot, "today", lambda: self.TODAY),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -261,7 +264,7 @@ class MainFlowTest(unittest.TestCase):
         self.assertIn("card regenerated", out)
         self.assertEqual(
             self.card.read_text(encoding="utf-8"),
-            snapshot.render_card_svg(self.entries(), snapshot.today()),
+            snapshot.render_card_svg(self.entries(), self.TODAY),
         )
 
     def test_writes_the_card_when_it_is_missing(self):
@@ -271,8 +274,23 @@ class MainFlowTest(unittest.TestCase):
         self.assertIn("card regenerated", out)
         self.assertEqual(
             self.card.read_text(encoding="utf-8"),
-            snapshot.render_card_svg(self.entries(), snapshot.today()),
+            snapshot.render_card_svg(self.entries(), self.TODAY),
         )
+
+    def test_propagates_io_errors_reading_an_existing_card(self):
+        self.write_readme(self.ALT)
+        self.write_card(snapshot.render_card_svg(self.entries(), self.TODAY))
+        real_read_text = pathlib.Path.read_text
+        card = self.card
+
+        def flaky_read_text(path_self, *args, **kwargs):
+            if path_self == card:
+                raise PermissionError("cannot read the card")
+            return real_read_text(path_self, *args, **kwargs)
+
+        with mock.patch.object(pathlib.Path, "read_text", flaky_read_text):
+            with self.assertRaises(OSError):
+                self.run_main()
 
     def test_rebuilds_a_card_with_invalid_utf8_bytes(self):
         self.write_readme(self.ALT)
@@ -283,7 +301,7 @@ class MainFlowTest(unittest.TestCase):
         self.assertIn("card regenerated", out)
         self.assertEqual(
             self.card.read_text(encoding="utf-8"),
-            snapshot.render_card_svg(self.entries(), snapshot.today()),
+            snapshot.render_card_svg(self.entries(), self.TODAY),
         )
 
     def test_rewrites_readme_when_numbers_change(self):
@@ -295,7 +313,7 @@ class MainFlowTest(unittest.TestCase):
         self.assertIn(f'alt="{self.ALT}"', self.readme.read_text(encoding="utf-8"))
         self.assertEqual(
             self.card.read_text(encoding="utf-8"),
-            snapshot.render_card_svg(self.entries(), snapshot.today()),
+            snapshot.render_card_svg(self.entries(), self.TODAY),
         )
 
     def test_escapes_the_alt_attribute_and_stays_idempotent(self):
