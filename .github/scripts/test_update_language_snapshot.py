@@ -83,6 +83,17 @@ class ApiGetRetryTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(self.sleeps, [7.0])
 
+    def test_unparseable_retry_after_falls_back_to_backoff(self):
+        # "\u00b2".isdigit() is True but float() rejects it: the header must fall
+        # back to the default backoff instead of raising ValueError.
+        calls, urlopen = self.urlopen_with(
+            [self.http_error(503, {"Retry-After": "\u00b2"}), json.dumps({}).encode()]
+        )
+        with mock.patch.object(snapshot.urllib.request, "urlopen", urlopen):
+            self.assertEqual(snapshot.api_get(URL, "token"), {})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.sleeps, [2.0])
+
     def test_retry_after_beyond_the_run_budget_fails_fast(self):
         calls, urlopen = self.urlopen_with([self.http_error(429, {"Retry-After": "3600"})])
         with mock.patch.object(snapshot.urllib.request, "urlopen", urlopen):

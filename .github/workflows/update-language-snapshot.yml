@@ -24,6 +24,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
+          # Always target the default branch: this workflow refreshes the
+          # profile README, whatever ref someone dispatched it from (a tag
+          # dispatch would otherwise turn GITHUB_REF_NAME into a tag name).
+          BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -34,8 +38,8 @@ jobs:
           # rebasing a commit over a conflicting line.
           for attempt in 1 2 3; do
             # Explicit refspec: never rely on the remote-tracking ref existing.
-            git fetch --quiet origin "+refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
-            git checkout --quiet -B "${GITHUB_REF_NAME}" "origin/${GITHUB_REF_NAME}"
+            git fetch --quiet origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+            git checkout --quiet -B "${BRANCH}" "origin/${BRANCH}"
             python3 .github/scripts/update_language_snapshot.py
             if git diff --quiet -- README.md; then
               echo "snapshot already up to date; nothing to commit"
@@ -43,7 +47,7 @@ jobs:
             fi
             git add README.md
             git commit --quiet -m "docs: refresh language snapshot in profile README"
-            if git push --quiet origin "HEAD:${GITHUB_REF_NAME}"; then
+            if git push --quiet origin "HEAD:${BRANCH}"; then
               exit 0
             fi
             echo "push attempt ${attempt}/3 rejected; see the push error above" >&2

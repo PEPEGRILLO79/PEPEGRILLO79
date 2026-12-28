@@ -52,7 +52,8 @@ def retry_after_seconds(error: Exception) -> float | None:
     headers = getattr(error, "headers", None)
     value = headers.get("Retry-After") if headers else None
     text = str(value).strip() if value is not None else ""
-    return float(text) if text.isdigit() else None
+    # isascii() first: isdigit() also accepts non-ASCII digits that float() rejects.
+    return float(text) if text.isascii() and text.isdigit() else None
 
 
 def retry_delay(attempt: int, error: Exception) -> float:
