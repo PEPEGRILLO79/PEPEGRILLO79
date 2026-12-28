@@ -162,6 +162,20 @@ def today() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
+def read_card() -> str | None:
+    """Return the committed card, or None when it is missing or unreadable.
+
+    Undecodable bytes mean the card was corrupted or replaced: treat it as
+    absent so the next run rewrites it instead of crashing.
+    """
+    if not CARD.exists():
+        return None
+    try:
+        return CARD.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
 def render_card_svg(entries: list[tuple[str, float]], updated: str) -> str:
     width, row_height, first_row = 495, 30, 60
     height = first_row + row_height * len(entries) + 28
@@ -221,7 +235,7 @@ def main() -> int:
     entries = percentages(totals)
     alt = alt_text(entries)
     current_alt = alt_from_block(match.group(0))
-    card_text = CARD.read_text(encoding="utf-8") if CARD.exists() else None
+    card_text = read_card()
     card_date = snapshot_date_from_card(card_text)
 
     # The card has to be regenerated when its bytes are not exactly what this

@@ -264,6 +264,28 @@ class MainFlowTest(unittest.TestCase):
             snapshot.render_card_svg(self.entries(), snapshot.today()),
         )
 
+    def test_writes_the_card_when_it_is_missing(self):
+        self.write_readme(self.ALT)
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("card regenerated", out)
+        self.assertEqual(
+            self.card.read_text(encoding="utf-8"),
+            snapshot.render_card_svg(self.entries(), snapshot.today()),
+        )
+
+    def test_rebuilds_a_card_with_invalid_utf8_bytes(self):
+        self.write_readme(self.ALT)
+        self.card.parent.mkdir(parents=True, exist_ok=True)
+        self.card.write_bytes(b"\xff\xfe\x00 not utf8")
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("card regenerated", out)
+        self.assertEqual(
+            self.card.read_text(encoding="utf-8"),
+            snapshot.render_card_svg(self.entries(), snapshot.today()),
+        )
+
     def test_rewrites_readme_when_numbers_change(self):
         self.write_readme("Most used languages: Java 12.34%, Python 56.78%")
         self.write_card(snapshot.render_card_svg([("Java", 12.34)], "2020-01-01"))
