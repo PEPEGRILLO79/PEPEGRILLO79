@@ -14,7 +14,7 @@ manager.
 | `assets/top-languages.svg` | Generated language card referenced by the README — never hand-edit |
 | `.github/scripts/update_language_snapshot.py` | Computes language bytes over public non-fork repos, renders the SVG, syncs the README `alt` |
 | `.github/scripts/test_update_language_snapshot.py` | Unit tests (`unittest`, 24 tests, hermetic: network and clock are mocked) |
-| `.github/workflows/readme-checks.yml` | On push/PR/weekly: markdownlint, unit tests, lychee link check |
+| `.github/workflows/readme-checks.yml` | On push/PR/weekly: `make check` (unit tests + markdownlint) and the lychee link check |
 | `.github/workflows/update-language-snapshot.yml` | Weekly (Mon 05:40 UTC) + manual dispatch: refreshes the card and commits `README.md` + `assets/top-languages.svg` |
 | `.markdownlint.json` | Disables MD013, MD033, MD041 (long badge lines, inline HTML in the README, centred hero) |
 | `SECURITY.md` | Scope: the automation only; report privately via Security Advisories |

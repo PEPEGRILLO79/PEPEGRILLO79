@@ -17,24 +17,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  markdownlint:
-    name: Markdown lint
+  check:
+    name: make check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: DavidAnson/markdownlint-cli2-action@v25
-        with:
-          globs: README.md
-
-  snapshot-script:
-    name: Snapshot script tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Run unit tests
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      # Same entry point the instructions document: unit tests + markdown lint
+      # over README.md and AGENTS.md.
+      - name: make check
+        run: make check
 
   links:
     name: Link check
