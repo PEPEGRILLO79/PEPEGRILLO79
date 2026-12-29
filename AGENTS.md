@@ -19,36 +19,43 @@ manager.
 | `.markdownlint.json` | Disables MD013, MD033, MD041 (long badge lines, inline HTML in the README, centred hero) |
 | `SECURITY.md` | Scope: the automation only; report privately via Security Advisories |
 | `LICENSE` | MIT, © 2026 Adrián (PEPEGRILLO79) |
+| `Makefile` | `make check` (tests + lint), `make test`, `make lint`, `make snapshot` |
 
 ## Commands
 
 ```bash
-# whole unit suite — offline, no dependencies, no network
+# everything: unit suite + markdown lint (offline, apart from the npx download)
+make check
+
+# just the unit suite — 24 tests, standard library only, no network
+make test
 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 # one test
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -k test_noop_when_alt_and_card_match
 
-# markdown lint (needs Node 20+ / npx)
-npx --yes markdownlint-cli2@0.18.1 README.md
+# just markdown lint (needs Node 20+ / npx)
+make lint
+npx --yes markdownlint-cli2@0.18.1 README.md AGENTS.md
 
 # refresh the language card and the README alt — idempotent: prints
 # "snapshot already up to date" and touches nothing when numbers match
+make snapshot
 OWNER=PEPEGRILLO79 GH_TOKEN="$(gh auth token)" python3 .github/scripts/update_language_snapshot.py
 ```
 
-The link check (`lychee`) needs network and only runs in CI; `x.com` is excluded
-on purpose because it answers `403` to CI egress IPs.
+There is nothing to install or start: no runtime dependencies, no server. The
+link check (`lychee`) needs network and only runs in CI; `x.com` is excluded on
+purpose because it answers `403` to CI egress IPs.
 
 ## How to validate a change
 
-1. `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` — must be green.
-2. `npx --yes markdownlint-cli2@0.18.1 README.md` — 0 errors (also run it on any other
-   Markdown file you touch).
-3. If you touched the snapshot script or its workflows, run the refresh command
+1. `make check` — the unit suite must be green and markdownlint must report
+   0 errors (it lints `README.md` and `AGENTS.md`).
+2. If you touched the snapshot script or its workflows, run `make snapshot`
    once and confirm it either prints `snapshot already up to date` or leaves the
    diff you intended in `README.md` / `assets/top-languages.svg`.
-4. CI repeats these on every push to `main` and on pull requests.
+3. CI repeats these on every push to `main` and on pull requests.
 
 ## Conventions
 
@@ -73,7 +80,7 @@ on purpose because it answers `403` to CI egress IPs.
 
 ## Do not
 
-- Add a `package.json`, Node build, linter config for JS, or any runtime
+- Add a Node/npm project, a build step, linter config for JS, or any runtime
   dependency: the automation is Python standard library plus GitHub Actions.
 - Commit `design/` or `.atl/` — both are local-only and git-ignored.
 - Rewrite `LICENSE`, or re-enable Issues / Wiki / Projects, without asking the
